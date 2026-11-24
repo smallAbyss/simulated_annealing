@@ -73,7 +73,7 @@ def infer_task_num(grid_path: Path) -> int:
     return int(match.group(1))
 
 
-def load_points(task_num: int, stats_path: Path = DEFAULT_STATS):
+def load_points(task_num: int, stats_path: Path = DEFAULT_STATS, run_id: int | None = None):
     """Читает SA_Point и OPT_Point для указанного задания."""
     stats = pd.read_csv(stats_path, sep=";", dtype=str, skipinitialspace=True)
     stats.columns = stats.columns.str.strip()
@@ -87,9 +87,13 @@ def load_points(task_num: int, stats_path: Path = DEFAULT_STATS):
     rows = stats[stats["#"].str.strip() == str(task_num)]
     if rows.empty:
         raise ValueError(f"Task {task_num} not found in {stats_path}")
+    if run_id is not None and "run_id" in stats.columns:
+        rows = rows[rows["run_id"].astype(str).str.strip() == str(run_id)]
+        if rows.empty:
+            raise ValueError(f"Task {task_num}, run {run_id} not found in {stats_path}")
     if len(rows) > 1:
         raise ValueError(
-            f"Multiple entries found for task {task_num} in {stats_path}"
+            f"Multiple runs found for task {task_num}. Specify --run-id to select one."
         )
 
     row = rows.iloc[0]
@@ -101,6 +105,7 @@ def plot_contour(
     stats_path: Path = DEFAULT_STATS,
     points_path: Path = DEFAULT_POINTS,
     task_num: int | None = None,
+    run_id: int | None = None,
     show_trace: bool = True,
     color_by_new_best: bool = True,
     output: Path | None = None,
@@ -122,7 +127,7 @@ def plot_contour(
     X, Y = np.meshgrid(x1, x2)
 
     # --- Точки алгоритмов ---
-    sa_point, opt_point, stats_row = load_points(task_num, stats_path)
+    sa_point, opt_point, stats_row = load_points(task_num, stats_path, run_id)
 
     # --- Точек трассы ---
     trace = load_extra_points(points_path)
@@ -214,10 +219,12 @@ if __name__ == "__main__":
     parser.add_argument("grid", type=Path, help="Path to GKLS grid CSV")
     parser.add_argument("--task", type=int, default=None,
                         help="Task number (inferred from filename by default)")
+    parser.add_argument("--run-id", type=int, default=None,
+                        help="Run id from ans.csv when the task has repeated runs")
     parser.add_argument("--stats", type=Path, default=DEFAULT_STATS,
                         help="Path to ans.csv")
     parser.add_argument("--points", type=Path, default=DEFAULT_POINTS,
-                        help="Path to steps_task_XX.csv")
+                        help="Path to steps/task_N_run_N.csv (or legacy steps_task_N.csv)")
     parser.add_argument("--no-trace", action="store_true",
                         help="Do not draw the polyline between cur_points")
     parser.add_argument("--no-color", action="store_true",
@@ -232,6 +239,7 @@ if __name__ == "__main__":
         stats_path=args.stats,
         points_path=args.points,
         task_num=args.task,
+        run_id=args.run_id,
         show_trace=not args.no_trace,
         color_by_new_best=not args.no_color,
         output=args.out,

@@ -1,138 +1,65 @@
 #!/usr/bin/env python3
-"""
-Columns:  #;SA_E;OPT_E;dif;time_s;SA_Point;OPT_Point
+"""Print threshold statistics for one or many cppSA runs.
 
-    python an.py                       # reads ./stats/ans.txt
-    python an.py ./stats/leOMP/ans_5d_5b_200k.csv --out-dir py_reports --show
+The calculations are shared with report.py; distances use signed coordinate
+subtraction and do not discard coordinate signs.
 """
+
+from __future__ import annotations
+
 import argparse
-import re
-import sys
+import csv
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
+from analysis.core import load_results, summarize
 
 THRESHOLDS = [1e-1, 1e-2, 1e-3, 1e-4]
 
-NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|[-+]?(?:nan|inf)", re.I)
 
-
-def parse_point(text) -> np.ndarray:
-    return np.array([float(t) for t in NUM_RE.findall(str(text))], dtype=float)
-
-
-def point_distance(sa: np.ndarray, opt: np.ndarray, norm: str) -> float:
-    if sa.size == 0 or sa.shape != opt.shape:
-        return float("nan")
-    d = np.abs(np.abs(sa) - np.abs(opt))
-    if norm == "l1":
-        return float(d.sum())
-    if norm == "l2":
-        return float(np.sqrt((d ** 2).sum()))
-    return float(d.max())  # linf
-
-
-def load(path: Path, norm: str) -> pd.DataFrame:
-    # index_col=False: old-format rows end with ';' (one more field than the header)
-    df = pd.read_csv(path, sep=";", skipinitialspace=True, index_col=False)
-    df.columns = [c.strip() for c in df.columns]
-
-    required = ["#", "dif", "SA_Point", "OPT_Point"]
-    missing = [c for c in required if c not in df.columns]
-    if missing:
-        sys.exit(f"{path}: missing columns {missing}; found {list(df.columns)}")
-
-    out = pd.DataFrame({"task": df["#"], "dif": pd.to_numeric(df["dif"], errors="coerce")})
-
-    dists, bad = [], []
-    for task, sa, opt in zip(df["#"], df["SA_Point"], df["OPT_Point"]):
-        d = point_distance(parse_point(sa), parse_point(opt), norm)
-        if np.isnan(d):
-            bad.append(task)
-        dists.append(d)
-    out["point_dist"] = dists
-
-    if bad:
-        print(f"warning: could not compare points for tasks {bad} (parse error or size mismatch)",
-              file=sys.stderr)
-    return out
-
-
-def count_below(values: pd.Series, thresholds):
-    return [int((values < t).sum()) for t in thresholds]  # NaN < t is False
-
-
-def label(t: float) -> str:
-    return f"< {t:g}"
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("path", nargs="?", default="./stats/ans.txt")
-    ap.add_argument("--out-dir", default=None, help="where to save plot/csv (default: next to ans.txt)")
-    ap.add_argument("--norm", choices=["l1", "l2", "linf"], default="l1",
-                    help="point distance: l1 = sum of |differences| (default)")
-    ap.add_argument("--show", action="store_true", help="open the plot window")
-    args = ap.parse_args()
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", nargs="?", default="data/tmp_run/ans.csv")
+    parser.add_argument("--norm", choices=["l1", "l2", "linf"], default="l1")
+    parser.add_argument("--out-dir", default=None)
+    args = parser.parse_args()
 
     path = Path(args.path)
+    try:
+        runs, warnings = load_results(path)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Error: {error}\n")
+    if not runs:
+        parser.exit(1, "No valid result rows found.\n")
+
+    grouped_task_count = len({run["task"] for run in runs})
+    print(f"{path}: {grouped_task_count} tasks, {len(runs)} runs; point norm: {args.norm}\n")
+    print("threshold | energy runs | energy any tasks | energy all tasks | point runs | point any tasks | point all tasks")
+    print("-" * 112)
+    for threshold in THRESHOLDS:
+        stats = summarize(runs, threshold, threshold, args.norm)
+        print(f"{threshold:<9g} | {stats['energy_success_runs']:>4}/{len(runs):<5} | "
+              f"{stats['energy_any_tasks']:>4}/{stats['task_count']:<5} | "
+              f"{stats['energy_all_tasks']:>4}/{stats['task_count']:<5} | "
+              f"{stats['point_success_runs']:>4}/{len(runs):<5} | "
+              f"{stats['point_any_tasks']:>4}/{stats['task_count']:<5} | "
+              f"{stats['point_all_tasks']:>4}/{stats['task_count']:<5}")
+
     out_dir = Path(args.out_dir) if args.out_dir else path.parent
     out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "per_run_metrics.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream, delimiter=";")
+        writer.writerow(["task", "run_id", "dif", "point_dist_l1", "point_dist_l2", "point_dist_linf", "time_s"])
+        for r in runs:
+            writer.writerow([r["task"], r["run_id"], r["dif"], r["point_dist_l1"],
+                             r["point_dist_l2"], r["point_dist_linf"], r["time_s"]])
 
-    res = load(path, args.norm)
-    n_total = len(res)
-    n_dif = int(res["dif"].notna().sum())
-    n_pt = int(res["point_dist"].notna().sum())
-
-    c_dif = count_below(res["dif"], THRESHOLDS)
-    c_pt = count_below(res["point_dist"], THRESHOLDS)
-
-    # ---- table -----------------------------------------------------------
-    summary = pd.DataFrame({
-        "threshold": THRESHOLDS,
-        "dif_count": c_dif,
-        "dif_pct": [100.0 * c / n_total for c in c_dif],
-        f"point_{args.norm}_count": c_pt,
-        f"point_{args.norm}_pct": [100.0 * c / n_total for c in c_pt],
-    })
-    print(f"{path}: {n_total} tasks ({n_dif} with valid dif, {n_pt} with comparable points)\n")
-    print(summary.to_string(index=False, float_format=lambda v: f"{v:.4g}"))
-
-    worst = res[~(res["dif"] < THRESHOLDS[0])]
-    if len(worst):
-        print(f"\nTasks with dif >= {THRESHOLDS[0]:g} (or NaN): {worst['task'].tolist()}")
-
-    summary.to_csv(out_dir / "threshold_summary.csv", index=False)
-    res.to_csv(out_dir / "per_task_metrics.csv", index=False)
-
-    # ---- plot (1): tasks solved per dif threshold -----------------------
-    import matplotlib
-    if not args.show:
-        matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    fig, ax = plt.subplots(figsize=(7, 4.5))
-    labels = [label(t) for t in THRESHOLDS]
-    bars = ax.bar(labels, c_dif, color="#4c78a8")
-    for bar, c in zip(bars, c_dif):
-        ax.annotate(f"{c}  ({100.0 * c / n_total:.0f}%)",
-                    (bar.get_x() + bar.get_width() / 2, bar.get_height()),
-                    ha="center", va="bottom", fontsize=9, xytext=(0, 3), textcoords="offset points")
-    ax.set_ylim(0, n_total * 1.12)
-    ax.axhline(n_total, color="gray", lw=0.8, ls="--")
-    ax.set_xlabel("|SA_E - OPT_E|")
-    ax.set_ylabel("number of tasks")
-    ax.set_title(f"Tasks solved within threshold (total {n_total})")
-    fig.tight_layout()
-
-    png = out_dir / "dif_thresholds.png"
-    fig.savefig(png, dpi=150)
-    print(f"\nsaved: {png}, {out_dir / 'threshold_summary.csv'}, {out_dir / 'per_task_metrics.csv'}")
-
-    if args.show:
-        plt.show()
+    for warning in warnings[:10]:
+        print(f"warning: {warning}")
+    if len(warnings) > 10:
+        print(f"warning: and {len(warnings)-10} more")
+    print(f"\nSaved: {out_dir / 'per_run_metrics.csv'}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

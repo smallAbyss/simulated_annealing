@@ -47,7 +47,7 @@ public:
 // Logger
 struct LoggerConfig {
     std::string dir          = "./stats";
-    bool        trace_steps  = false;  // per-iteration trace (single-task mode)
+    bool        trace_steps  = false;  // sparse step trace (single-task mode)
     size_t      trace_stride = 1;      // write every N-th iteration
     bool        echo_console = false;  // print the task summary to stdout
 };
@@ -62,18 +62,24 @@ public:
         if (cfg_.trace_stride == 0) cfg_.trace_stride = 1;
         
         std::filesystem::create_directories(cfg_.dir);
+        if (cfg_.trace_steps)
+            std::filesystem::create_directories(std::filesystem::path(cfg_.dir) / "steps");
 
-        summary_.open(cfg_.dir + "/ans.csv");
+        const auto summary_path = std::filesystem::path(cfg_.dir) / "ans.csv";
+        summary_.open(summary_path);
         if (!summary_)
-            throw std::runtime_error("Logger: cannot open " + cfg_.dir + "/ans.csv");
-            
+            throw std::runtime_error("Logger: cannot open " + summary_path.string());
+
         summary_ << std::setprecision(12);
-        summary_ << "#;SA_E;OPT_E;dif;time_s;SA_Point;OPT_Point\n";
+        // Keep legacy columns in their original order; run_id is appended so
+        // older scripts that access columns by name continue to work.
+        summary_ << "#;SA_E;OPT_E;dif;time_s;SA_Point;OPT_Point;run_id\n";
     }
 
-    // per-task API 
-    void beginTask(int task_num) {
+    // Per-task API. run_id is 1-based within a task.
+    void beginTask(int task_num, int run_id = 1) {
         task_ = task_num;
+        run_id_ = run_id;
         t0_   = clock::now();
 
         closeTraces();
@@ -86,7 +92,9 @@ public:
         const double secs = std::chrono::duration<double>(clock::now() - t0_).count();
 
         summary_ << task_ << ';' << sa_val << ';' << opt_val << ';' << dif << ';'
-                 << secs << ';' << sa_pt.toRawString() << ';' << opt_pt.toRawString() << '\n';
+                 << secs << ';' << sa_pt.toRawString() << ';' << opt_pt.toRawString()
+                 << ';' << run_id_ << '\n';
+        summary_.flush();
 
         if (cfg_.echo_console) {
             std::cout << "#" << task_ << '\n'
@@ -129,11 +137,15 @@ private:
     void openTraces(int n) {
         traces_.resize(static_cast<size_t>(n));
         for (int i = 0; i < n; ++i) {
-            std::string name = cfg_.dir + "/steps_task_" + std::to_string(task_);
+            std::string name = "task_" + std::to_string(task_)
+                             + "_run_" + std::to_string(run_id_);
             if (n > 1) name += "_chain_" + std::to_string(i);
             name += ".csv";
+            const auto trace_path = std::filesystem::path(cfg_.dir) / "steps" / name;
 
-            traces_[i].open(name);
+            traces_[i].open(trace_path);
+            if (!traces_[i])
+                throw std::runtime_error("Logger: cannot open trace " + trace_path.string());
             traces_[i] << std::setprecision(12);
             traces_[i] << "k;T;E_cur;E_cand;E_best;accepted;new_best;cur_point\n";
         }
@@ -156,5 +168,6 @@ private:
     std::ofstream summary_;
     std::vector<std::ofstream> traces_;   // [0] for single-chain, one per chain otherwise
     int           task_ = 0;
+    int           run_id_ = 1;
     clock::time_point t0_{};
 };

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cppSA — задача $task</title>
+  <link rel="stylesheet" href="../assets/report.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="breadcrumbs"><a href="../index.html">← Все задачи</a></div>
+  <header class="topline">
+    <div>
+      <div class="eyebrow">cppSA · task details</div>
+      <h1 class="h1">Задача $task</h1>
+      <p class="subtitle">Сгенерировано: $generated_at</p>
+    </div>
+    <span class="tag">Запусков: $run_count</span>
+  </header>
+
+  $trace_note
+
+  <section class="panel">
+    <div class="inline-controls">
+      <div class="field">
+        <label for="runSelect">Выбрать запуск</label>
+        <select id="runSelect">$run_options</select>
+      </div>
+      <div class="field">
+        <label for="traceSelect">Трасса</label>
+        <select id="traceSelect"></select>
+      </div>
+    </div>
+    <p id="traceSourceNote" class="note"></p>
+    <p id="runPoint" class="point"></p>
+  </section>
+
+  <section class="cards" id="runMeta"></section>
+
+  <section class="panel">
+    <div class="section-head">
+      <h2>Трасса алгоритма</h2>
+      <span id="traceStats"></span>
+    </div>
+    <p class="note" id="traceFilename"></p>
+    <div class="grid2">
+      <div id="energyChart" class="chart"></div>
+      <div id="tempChart" class="chart"></div>
+    </div>
+    <p class="note">Лог разреженный: при trace_stride=10000 записывается первая итерация и затем каждая 10000-я. Графики показывают сохранённые точки, а не каждую итерацию алгоритма.</p>
+  </section>
+
+  <section class="panel">
+    <h2 id="firstTitle">Сохранённые итерации</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>k</th><th>T</th><th>E_cur</th><th>E_cand</th><th>E_best</th><th>accepted</th><th>new_best</th><th>cur_point</th></tr></thead>
+        <tbody id="firstRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" id="lastBlock">
+    <h2>Последние сохранённые итерации</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>k</th><th>T</th><th>E_cur</th><th>E_cand</th><th>E_best</th><th>accepted</th><th>new_best</th><th>cur_point</th></tr></thead>
+        <tbody id="lastRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="footer">E_cur — энергия текущего состояния после принятия/отклонения кандидата. E_best — лучшее значение, найденное к этой сохранённой итерации.</footer>
+</main>
+
+<script id="payload" type="application/json">$payload</script>
+<script src="../assets/plotly.min.js"></script>
+<script src="../assets/task.js"></script>
+</body>
+</html>

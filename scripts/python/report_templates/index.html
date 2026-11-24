@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cppSA — отчёт эксперимента</title>
+  <link rel="stylesheet" href="assets/report.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="topline">
+    <div>
+      <div class="eyebrow">cppSA · experiment report</div>
+      <h1 class="h1">Сводка эксперимента</h1>
+      <p class="subtitle">Сгенерировано: $generated_at</p>
+    </div>
+    <div>$metadata_html</div>
+  </header>
+
+  $warnings_html
+
+  <section class="cards">
+    <article class="metric">
+      <div class="label">Всего запусков</div>
+      <div class="value" id="mRuns">—</div>
+      <div class="hint">Строк в ans.csv</div>
+    </article>
+    <article class="metric">
+      <div class="label">Задач</div>
+      <div class="value" id="mTasks">—</div>
+      <div class="hint">Уникальные номера задач</div>
+    </article>
+    <article class="metric">
+      <div class="label">Успех по значению функции</div>
+      <div class="value" id="mEnergy">—</div>
+      <div class="hint" id="energyHint"></div>
+    </article>
+    <article class="metric">
+      <div class="label">Успех по координатам</div>
+      <div class="value" id="mPoint">—</div>
+      <div class="hint" id="pointHint"></div>
+    </article>
+  </section>
+
+  <section class="panel">
+    <h2>Критерии успешности</h2>
+    <div class="controls">
+      <div class="field">
+        <label for="epsE">Порог по значению функции (εE)</label>
+        <input id="epsE" type="number" min="0.000000000001" step="any" value="$epsilon">
+      </div>
+      <div class="field">
+        <label for="epsP">Порог по расстоянию (εX)</label>
+        <input id="epsP" type="number" min="0.000000000001" step="any" value="$epsilon">
+      </div>
+      <div class="field">
+        <label for="norm">Норма для координат</label>
+        <select id="norm">
+          <option value="l1" selected>L1 — сумма модулей</option>
+          <option value="l2">L2 — евклидова</option>
+          <option value="linf">L∞ — максимум</option>
+        </select>
+      </div>
+    </div>
+    <div class="barline">
+      <div class="baritem">
+        <div class="barlabel"><span>Успешные запуски по энергии</span><b id="eBarLabel">—</b></div>
+        <div class="track"><div class="fill" id="eBar"></div></div>
+      </div>
+      <div class="baritem">
+        <div class="barlabel"><span>Успешные запуски по координатам</span><b id="pBarLabel">—</b></div>
+        <div class="track"><div class="fill" id="pBar"></div></div>
+      </div>
+    </div>
+    <p class="note">Успех определяется строгим неравенством: dif &lt; εE и distance &lt; εX. Показатели пересчитываются при изменении порогов.</p>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <h2>Сводка по задачам</h2>
+      <span class="note">Открой номер задачи для подробностей</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Задача</th><th>Запусков</th><th>По энергии</th><th>Min dif</th><th>Median dif</th><th>По координатам</th><th>Min distance</th></tr></thead>
+        <tbody id="taskBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <h2>Все запуски</h2>
+      <input class="search" id="filter" placeholder="Фильтр по задаче / run_id">
+      <span class="note" id="runCount"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Задача</th><th>Run</th><th>SA_E</th><th>OPT_E</th><th>dif</th><th>L1</th><th>L2</th><th>L∞</th><th>Выбранная норма</th><th>time (s)</th></tr></thead>
+        <tbody id="runBody"></tbody>
+      </table>
+    </div>
+    <p class="note">Зелёным выделены ячейки, удовлетворяющие текущему порогу. Расстояния считаются по signed-разности координат.</p>
+  </section>
+
+  <footer class="footer">Для переноса отчёта сохраняй всю папку report вместе с assets.</footer>
+</main>
+
+<script id="payload" type="application/json">$payload</script>
+<script src="assets/index.js"></script>
+</body>
+</html>
