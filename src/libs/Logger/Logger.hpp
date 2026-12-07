@@ -83,7 +83,6 @@ public:
         t0_   = clock::now();
 
         closeTraces();
-        if (cfg_.trace_steps) openTraces(1);
     }
 
     // Returns |SA value - optimum value|.
@@ -110,6 +109,8 @@ public:
 
     // ---- SAObserver 
     void onStart(const Vec& init, double e_init, size_t /*k_max*/) override {
+        if (!cfg_.trace_steps) return;
+        if (traces_.empty()) openTraces(1);
         writeStart(0, init, e_init);
     }
 
