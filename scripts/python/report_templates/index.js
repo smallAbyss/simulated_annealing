@@ -62,6 +62,7 @@ function updateReport() {
       bestEnergy: energyErrors[0] ?? null,
       medianEnergy: median(energyErrors),
       bestPoint: pointErrors[0] ?? null,
+      maxPoint: pointErrors[pointErrors.length - 1] ?? null,
     };
   });
 
@@ -74,6 +75,7 @@ function updateReport() {
       <td>${formatNumber(item.medianEnergy)}</td>
       <td class="${item.pointSuccess ? 'good' : 'bad'}">${item.pointSuccess}/${item.runs.length}</td>
       <td>${formatNumber(item.bestPoint)}</td>
+      <td>${formatNumber(item.maxPoint)}</td>
     </tr>`).join('');
 
   const query = byId('filter').value.trim().toLowerCase();

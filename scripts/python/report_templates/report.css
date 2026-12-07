@@ -109,7 +109,7 @@ td.neutral { color: var(--muted); }
 .fill { height: 100%; border-radius: 99px; background: #5579bd; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .chart { min-width: 0; min-height: 300px; }
-.point { color: #465166; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.point { white-space: pre-line; color: #465166; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
 .empty { padding: 22px; border: 1px dashed #cbd3df; border-radius: 10px; color: var(--muted); text-align: center; }
 .breadcrumbs { margin-bottom: 14px; color: var(--muted); font-size: 13px; }
 .footer { margin-top: 26px; color: var(--muted); font-size: 12px; }
