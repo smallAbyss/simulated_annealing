@@ -12,7 +12,8 @@ protected:
     std::function<double(const MathVec<double> x)> CalcEnergy;
     size_t DIM = 0;
     double ALPHA = 0.0;
-    const double T_end = 0.001;
+    static constexpr double T_end = 0.001;
+    static constexpr double initial_temperature = 5.0;
     double T_0;
 
 public:
@@ -29,10 +30,14 @@ public:
         SetInitialState();
     }
 
+    static double coolingFactor(unsigned k_max) {
+        return std::pow(T_end / initial_temperature, 1.0 / k_max);
+    }
+
     virtual MathVec<double> run(unsigned k_max) {
-    T_0 = temp = 5.0;
+    T_0 = temp = initial_temperature;
     ALPHA = ALPHA_TEMP; 
-    ALPHA = pow(T_end / T_0, 1.0 / k_max);
+    ALPHA = coolingFactor(k_max);
 
     best_state = cur_state;
     double e_cur  = CalcEnergy(cur_state);

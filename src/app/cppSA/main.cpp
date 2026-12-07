@@ -5,6 +5,10 @@
 #include <functional>
 #include <fstream>
 #include <random>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <type_traits>
 
 #include "cxxopts.hpp"
 
@@ -42,6 +46,42 @@ struct BestWinsConfig {
     int chains = 4;
     int exchange_interval = 1000;
 };
+
+void writeExperimentMetadata(const LoggerConfig& cfg, const BestWinsConfig& best_wins) {
+    const auto path = std::filesystem::path(cfg.dir) / "experiment.json";
+    std::ofstream out(path);
+    out.imbue(std::locale::classic());
+    out << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha
+        << "{\n"
+        << "  \"mode\": \"" << (RUN_ALL_TASK ? "all_tasks" : "single_task") << "\",\n"
+        << "  \"task_start\": " << (RUN_ALL_TASK ? 1 : TASK_NUM) << ",\n"
+        << "  \"task_end\": " << (RUN_ALL_TASK ? 100 : TASK_NUM) << ",\n"
+        << "  \"runs_per_task\": " << STARTS_NUM << ",\n"
+        << "  \"kmax\": " << KMAX << ",\n"
+        << "  \"alpha_temp_argument\": ";
+    if (std::isfinite(ALPHA_TEMP))
+        out << ALPHA_TEMP;
+    else
+        out << "null";
+
+    if (best_wins.enabled) {
+        out << ",\n  \"algorithm\": \"Best-wins\""
+            << ",\n  \"chains\": " << best_wins.chains
+            << ",\n  \"exchange_interval\": " << best_wins.exchange_interval
+            << ",\n  \"effective_alpha_in_BestWinsSA\": " << BestWinsSA::coolingFactor(KMAX);
+    } else if (std::is_same_v<SA_CLASS, MultiDimSA>) {
+        out << ",\n  \"algorithm\": \"MultiDimSA\"";
+        if (KMAX > 0)
+            out << ",\n  \"effective_alpha_in_MultiDimSA\": " << MultiDimSA::coolingFactor(KMAX);
+    }
+
+    out << ",\n  \"dim\": " << DIM
+        << ",\n  \"trace_enabled\": " << cfg.trace_steps
+        << ",\n  \"trace_stride\": " << cfg.trace_stride << "\n}\n";
+    out.close();
+    if (!out)
+        throw std::runtime_error("Cannot write " + path.string());
+}
 
 double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const BestWinsConfig& best_wins) {
     cout << task_num << "\n";
@@ -129,6 +169,12 @@ int main(int argc, char** argv) {
     cfg.trace_stride = 10000;             // 1 = every iteration
     cfg.echo_console = !RUN_ALL_TASK;
     Log log(cfg);
+    try {
+        writeExperimentMetadata(cfg, best_wins);
+    } catch (const std::runtime_error& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 
     if (RUN_ALL_TASK)
         for (int i = 1; i < 101; ++i) {

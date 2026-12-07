@@ -76,9 +76,13 @@ def _metadata_html(metadata: dict[str, Any]) -> str:
         ("KMAX", "kmax"),
         ("DIM", "dim"),
         ("Режим", "mode"),
+        ("Алгоритм", "algorithm"),
+        ("Цепочек", "chains"),
+        ("Интервал обмена", "exchange_interval"),
         ("Запусков на задачу", "runs_per_task"),
         ("--alpha", "alpha_temp_argument"),
         ("effective α", "effective_alpha_in_MultiDimSA"),
+        ("effective α", "effective_alpha_in_BestWinsSA"),
         ("trace_stride", "trace_stride"),
     )
     tags = [

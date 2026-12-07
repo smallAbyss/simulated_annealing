@@ -88,10 +88,14 @@ public:
         }
     }
 
+    static double coolingFactor(unsigned k_max) {
+        return std::pow(T_end / T_0, 1.0 / k_max);
+    }
+
     Point run(unsigned k_max) {
         if (k_max == 0)
             throw std::invalid_argument("Best-wins requires positive kmax");
-        const double alpha = std::pow(T_end / T_0, 1.0 / k_max);
+        const double alpha = coolingFactor(k_max);
         
         //  random_device - source of random numbers
         std::vector<Chain> chains(chain_count);
