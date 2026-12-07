@@ -30,7 +30,7 @@ using namespace std;
 # define SA_CLASS MultiDimSA
 int TASK_NUM = 52;
 
-const int DIM = 2;
+int DIM = 0;
 bool RUN_ALL_TASK = false; 
 
 
@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
 
         options.add_options()
             ("k,kmax", "Максимальное значение KMAX", cxxopts::value<unsigned>(KMAX))
+            ("d,dim", "Размерность GKLS (по умолчанию 0, укажите явно)", cxxopts::value<int>(DIM))
             ("t,task", "Task number", cxxopts::value<int>(TASK_NUM))
             ("run-all", "Флаг RUN_ALL_TASK (включён, если указан)")
             ("a,alpha", "Значение ALPHA_TEMP", cxxopts::value<double>(ALPHA_TEMP))
@@ -140,6 +141,11 @@ int main(int argc, char** argv) {
         if (result.count("help")) {
             std::cout << options.help() << std::endl;
             return 0;
+        }
+
+        if (DIM < 2 || DIM >= NUM_RND) {
+            std::cerr << "Укажите --dim от 2 до " << NUM_RND - 1 << '\n';
+            return 1;
         }
 
         // RUN_ALL_TASK - флаг: если опция присутствовала, ставим true
