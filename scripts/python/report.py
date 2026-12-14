@@ -79,10 +79,13 @@ def _metadata_html(metadata: dict[str, Any]) -> str:
         ("Алгоритм", "algorithm"),
         ("Цепочек", "chains"),
         ("Интервал обмена", "exchange_interval"),
+        ("Вероятность попытки миграции", "migration_probability"),
+        ("Порог стагнации", "stagnation_steps"),
         ("Запусков на задачу", "runs_per_task"),
         ("--alpha", "alpha_temp_argument"),
         ("effective α", "effective_alpha_in_MultiDimSA"),
         ("effective α", "effective_alpha_in_BestWinsSA"),
+        ("effective α", "effective_alpha_in_CooperativeSA"),
         ("trace_stride", "trace_stride"),
     )
     tags = [

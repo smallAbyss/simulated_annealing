@@ -13,7 +13,7 @@
 #include "cxxopts.hpp"
 
 #include "SA.h"
-#include "BestWinsSA.h"
+#include "CooperativeSA.h"
 #include "OMP_SA.h"
 #include "le_OMP_SA.h"
 
@@ -36,18 +36,20 @@ bool RUN_ALL_TASK = false;
 
     
 
-const size_t STARTS_NUM = 1;
+const size_t STARTS_NUM = 5;
 // const int MAX_TASK_NUM = 100;
 
 using Log = Logger<MathVec<double>>;
 
-struct BestWinsConfig {
+struct CooperativeConfig {
     bool enabled = false;
     int chains = 4;
     int exchange_interval = 1000;
+    int stagnation_steps = 5000;
+    ExchangeConfig exchange;
 };
 
-void writeExperimentMetadata(const LoggerConfig& cfg, const BestWinsConfig& best_wins) {
+void writeExperimentMetadata(const LoggerConfig& cfg, const CooperativeConfig& cooperative) {
     const auto path = std::filesystem::path(cfg.dir) / "experiment.json";
     std::ofstream out(path);
     out.imbue(std::locale::classic());
@@ -64,11 +66,25 @@ void writeExperimentMetadata(const LoggerConfig& cfg, const BestWinsConfig& best
     else
         out << "null";
 
-    if (best_wins.enabled) {
-        out << ",\n  \"algorithm\": \"Best-wins\""
-            << ",\n  \"chains\": " << best_wins.chains
-            << ",\n  \"exchange_interval\": " << best_wins.exchange_interval
-            << ",\n  \"effective_alpha_in_BestWinsSA\": " << BestWinsSA::coolingFactor(KMAX);
+    if (cooperative.enabled) {
+        const auto strategy = cooperative.exchange.strategy;
+        const char* algorithm = "Best-wins";
+        switch (strategy) {
+        case ExchangeStrategy::BestWins: break;
+        case ExchangeStrategy::WorstReplacement: algorithm = "Worst replacement"; break;
+        case ExchangeStrategy::Probabilistic: algorithm = "Probabilistic migration"; break;
+        case ExchangeStrategy::Stagnation: algorithm = "Stagnation-based migration"; break;
+        }
+        out << ",\n  \"algorithm\": \"" << algorithm << '"'
+            << ",\n  \"chains\": " << cooperative.chains
+            << ",\n  \"exchange_interval\": " << cooperative.exchange_interval;
+        const char* alpha_key = strategy == ExchangeStrategy::BestWins
+            ? "effective_alpha_in_BestWinsSA" : "effective_alpha_in_CooperativeSA";
+        out << ",\n  \"" << alpha_key << "\": " << CooperativeSA::coolingFactor(KMAX);
+        if (strategy == ExchangeStrategy::Probabilistic)
+            out << ",\n  \"migration_probability\": " << cooperative.exchange.migration_probability;
+        if (strategy == ExchangeStrategy::Stagnation)
+            out << ",\n  \"stagnation_steps\": " << cooperative.exchange.stagnation_steps;
     } else if (std::is_same_v<SA_CLASS, MultiDimSA>) {
         out << ",\n  \"algorithm\": \"MultiDimSA\"";
         if (KMAX > 0)
@@ -83,7 +99,7 @@ void writeExperimentMetadata(const LoggerConfig& cfg, const BestWinsConfig& best
         throw std::runtime_error("Cannot write " + path.string());
 }
 
-double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const BestWinsConfig& best_wins) {
+double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const CooperativeConfig& cooperative) {
     cout << task_num << "\n";
 
     // setUp task
@@ -95,15 +111,16 @@ double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const BestWin
     std::function<double(const MathVec<double>&)> EnergyCalc =
         [&task](const MathVec<double>& x) { return task.ComputeFunction({ x.GetRawVector() }); };
 
-    log.beginTask(task_num, best_wins.enabled ? run_id : 1);
+    log.beginTask(task_num, cooperative.enabled ? run_id : 1);
     auto run = [&](auto& sa) {
         sa.setObserver(&log);
         return sa.run(Kmax);
     };
 
     MathVec<double> sa_ans;
-    if (best_wins.enabled) {
-        BestWinsSA sa(lowBound, upperBound, EnergyCalc, best_wins.chains, best_wins.exchange_interval);
+    if (cooperative.enabled) {
+        CooperativeSA sa(lowBound, upperBound, EnergyCalc, cooperative.chains,
+                         cooperative.exchange_interval, cooperative.exchange);
         sa_ans = run(sa);
     } else {
         SA_CLASS sa(Kmax, lowBound, upperBound, EnergyCalc);
@@ -115,7 +132,8 @@ double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const BestWin
 }
 
 int main(int argc, char** argv) {
-    BestWinsConfig best_wins;
+    CooperativeConfig cooperative;
+    std::string strategy_name;
 
     // KMAX = 0; // значение по умолчанию
     // RUN_ALL_TASK = false;
@@ -131,9 +149,15 @@ int main(int argc, char** argv) {
             ("run-all", "Флаг RUN_ALL_TASK (включён, если указан)")
             ("a,alpha", "Значение ALPHA_TEMP", cxxopts::value<double>(ALPHA_TEMP))
             ("best-wins", "Кооперативный отжиг Best-wins")
-            ("chains", "Число цепочек Best-wins (по умолчанию 4)", cxxopts::value<int>(best_wins.chains))
+            ("exchange-strategy", "best-wins | worst-replacement | probabilistic | stagnation",
+                cxxopts::value<std::string>(strategy_name))
+            ("migration-probability", "Вероятность попытки миграции (по умолчанию 0.2)",
+                cxxopts::value<double>(cooperative.exchange.migration_probability))
+            ("stagnation-steps", "Шагов без личного рекорда (по умолчанию 5000)",
+                cxxopts::value<int>(cooperative.stagnation_steps))
+            ("chains", "Число цепочек (по умолчанию 4)", cxxopts::value<int>(cooperative.chains))
             ("exchange-interval", "Шагов между обменами (по умолчанию 1000)",
-                cxxopts::value<int>(best_wins.exchange_interval))
+                cxxopts::value<int>(cooperative.exchange_interval))
             ("h,help", "Показать помощь");
 
         auto result = options.parse(argc, argv);
@@ -153,18 +177,42 @@ int main(int argc, char** argv) {
             RUN_ALL_TASK = true;
         }
 
-        best_wins.enabled = result.count("best-wins") != 0;
-        if (best_wins.enabled &&
-            (KMAX == 0 || best_wins.chains <= 0 || best_wins.exchange_interval <= 0)) {
-            std::cerr << "Best-wins требует положительных --kmax, --chains и --exchange-interval\n";
-            return 1;
+        const bool best_wins = result.count("best-wins") != 0;
+        const bool explicit_strategy = result.count("exchange-strategy") != 0;
+        cooperative.enabled = best_wins || explicit_strategy;
+        if (best_wins && explicit_strategy && strategy_name != "best-wins")
+            throw std::invalid_argument("--best-wins совместим только с --exchange-strategy best-wins");
+
+        auto& exchange = cooperative.exchange;
+        if (explicit_strategy) {
+            if (strategy_name == "best-wins") exchange.strategy = ExchangeStrategy::BestWins;
+            else if (strategy_name == "worst-replacement") exchange.strategy = ExchangeStrategy::WorstReplacement;
+            else if (strategy_name == "probabilistic") exchange.strategy = ExchangeStrategy::Probabilistic;
+            else if (strategy_name == "stagnation") exchange.strategy = ExchangeStrategy::Stagnation;
+            else throw std::invalid_argument("Неизвестная стратегия обмена: " + strategy_name);
         }
+        if (result.count("migration-probability") &&
+            (!cooperative.enabled || exchange.strategy != ExchangeStrategy::Probabilistic))
+            throw std::invalid_argument("--migration-probability требует стратегию probabilistic");
+        if (result.count("stagnation-steps") &&
+            (!cooperative.enabled || exchange.strategy != ExchangeStrategy::Stagnation))
+            throw std::invalid_argument("--stagnation-steps требует стратегию stagnation");
+        if (exchange.strategy == ExchangeStrategy::Probabilistic &&
+            !(exchange.migration_probability >= 0 && exchange.migration_probability <= 1))
+            throw std::invalid_argument("--migration-probability должна быть от 0 до 1");
+        if (exchange.strategy == ExchangeStrategy::Stagnation && cooperative.stagnation_steps <= 0)
+            throw std::invalid_argument("--stagnation-steps должен быть положительным");
+        exchange.stagnation_steps = cooperative.stagnation_steps;
+
+        if (cooperative.enabled &&
+            (KMAX == 0 || cooperative.chains <= 0 || cooperative.exchange_interval <= 0))
+            throw std::invalid_argument("Кооперативный отжиг требует положительных --kmax, --chains и --exchange-interval");
 
         std::cout << "KMAX = " << KMAX << "\n"
                   << "RUN_ALL_TASK = " << std::boolalpha << RUN_ALL_TASK << "\n"
                   << "ALPHA_TEMP = " << ALPHA_TEMP << "\n\n";
 
-    } catch (const cxxopts::exceptions::exception& e) {
+    } catch (const std::exception& e) {
         std::cerr << "Ошибка парсинга: " << e.what() << std::endl;
         return 1;
     }
@@ -176,7 +224,7 @@ int main(int argc, char** argv) {
     cfg.echo_console = !RUN_ALL_TASK;
     Log log(cfg);
     try {
-        writeExperimentMetadata(cfg, best_wins);
+        writeExperimentMetadata(cfg, cooperative);
     } catch (const std::runtime_error& error) {
         std::cerr << error.what() << '\n';
         return 1;
@@ -186,13 +234,13 @@ int main(int argc, char** argv) {
         for (int i = 1; i < 101; ++i) {
             double dif = 12;    
             for (int j = 0; j < STARTS_NUM; ++j) {
-                double dif_tmp = task_run(i, KMAX, log, j + 1, best_wins);
+                double dif_tmp = task_run(i, KMAX, log, j + 1, cooperative);
                 dif = dif < dif_tmp ? dif : dif_tmp;
             }
             // cout << "\nBest dif: " << dif << endl;
         }
     else {
         for (int i = 0; i < STARTS_NUM; i++)
-            task_run(TASK_NUM, KMAX, log, i + 1, best_wins);
+            task_run(TASK_NUM, KMAX, log, i + 1, cooperative);
     }
 }

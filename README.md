@@ -5,8 +5,11 @@
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build 
-./build/sa
+./build/sa --dim 2
 ```
+
+Set `--dim` (or `-d`) explicitly for GKLS. The default `0` means the dimension
+is unspecified.
 
 ## Statistic
 
@@ -29,10 +32,10 @@ can also name the directory explicitly:
 
 ```bash
 # All 100 tasks, 10 runs per task, no detailed step logs
-./build/sa --run-all --kmax 1000000 --out-dir ./data/experiments/all_1m
+./build/sa --dim 2 --run-all --kmax 1000000 --out-dir ./data/experiments/all_1m
 
 # Ten runs of task 42; sparse step logs are saved for every run
-./build/sa --task 42 --kmax 1000000 --out-dir ./data/experiments/task_42_1m
+./build/sa --dim 2 --task 42 --kmax 1000000 --out-dir ./data/experiments/task_42_1m
 
 # Install the report generator dependency once
 python -m pip install -r scripts/python/requirements-report.txt
@@ -104,3 +107,42 @@ metadata (and run-specific trace files may be overwritten).
 provided through `--alpha`. `experiment.json` records both the CLI argument
 and the effective value used by this implementation. This report tooling does
 not change the annealing schedule itself.
+
+## Cooperative annealing (Best-wins)
+
+```bash
+./build/sa --dim 2 --best-wins --task 42 --kmax 100000 --chains 4 --exchange-interval 1000
+```
+
+With `--best-wins`, each chain performs `--kmax` transitions, so the total
+number of proposals is `chains × kmax`. The defaults are 4 chains and 1000
+transitions between exchanges. At each exchange, all chains continue from the
+best point found so far and keep their own temperature and random generator.
+Cooling follows the same schedule as `MultiDimSA` and does not use `--alpha`.
+
+Best-wins writes to `data/tmp_run/`. The summary records one result per
+repeat, with a distinct `run_id` within each task. Traces record the
+Metropolis transition before any exchange and use the existing per-chain
+file naming when there is more than one chain.
+
+Other cooperative exchange strategies use the same per-chain iteration budget:
+
+```bash
+./build/sa --dim 2 --task 42 --kmax 100000 --exchange-strategy worst-replacement
+./build/sa --dim 2 --task 42 --kmax 100000 --exchange-strategy probabilistic --migration-probability 0.2
+./build/sa --dim 2 --task 42 --kmax 100000 --exchange-strategy stagnation --stagnation-steps 5000
+```
+
+- `worst-replacement` copies the global best point to the current state and
+  personal record of the chain with the highest current energy.
+- `probabilistic` proposes the previous chain's current point in ring order
+  using a snapshot taken at the beginning of the exchange. Each chain attempts
+  migration with probability `--migration-probability` (default 0.2), then uses
+  the Metropolis criterion at its own temperature. Its personal record is preserved.
+- `stagnation` moves chains without a personal improvement for
+  `--stagnation-steps` iterations (default 5000) to the current point with lowest
+  energy among the non-stagnant chains. If all chains are stagnant, the exchange
+  is skipped. A migration restarts the recipient's count and preserves its personal record.
+
+`--exchange-strategy best-wins` is equivalent to `--best-wins`.
+The report displays the strategy and its applicable settings from `experiment.json`.
