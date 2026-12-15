@@ -69,8 +69,8 @@ def _first(row: dict[str, str], *names: str) -> str | None:
 def load_results(summary_path: str | Path) -> tuple[list[dict[str, Any]], list[str]]:
     """Load ans.csv, support old files without run_id, and calculate metrics.
 
-    New ans.csv files keep the original column order and append `run_id`.
-    Older files are supported; run ids are inferred from row order per task.
+    Local-search columns are optional. If run_id is missing, infer it from
+    the row order within each task.
     """
     path = Path(summary_path)
     if not path.is_file():
@@ -128,6 +128,8 @@ def load_results(summary_path: str | Path) -> tuple[list[dict[str, Any]], list[s
                 "task": task,
                 "run_id": run_id,
                 "sa_e": sa_e,
+                "sa_e_before_local": _float_or_none(_first(row, "SA_E_before_local")),
+                "local_evaluations": _float_or_none(_first(row, "local_evaluations")),
                 "opt_e": opt_e,
                 "dif": dif,
                 "time_s": _float_or_none(_first(row, "time_s", "time")),

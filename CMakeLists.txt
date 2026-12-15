@@ -65,7 +65,8 @@ file(GLOB THIRD_PARTY_SRC
 
 find_package(OpenMP REQUIRED)
 add_executable(${PROJECT_NAME_STR} ${GCGen_SRC} ${SA_SRC} ${LOGGER_SRC} ${THIRD_PARTY_SRC})
-target_link_libraries(${PROJECT_NAME_STR} PRIVATE OpenMP::OpenMP_CXX)
+add_subdirectory(src/libs/hooke_jeeves)
+target_link_libraries(${PROJECT_NAME_STR} PRIVATE OpenMP::OpenMP_CXX hooke_jeeves)
 
 
 add_executable(grid ${GCGen_SRC} ${PLOT_SRC})

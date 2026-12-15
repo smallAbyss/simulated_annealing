@@ -77,6 +77,7 @@ def _metadata_html(metadata: dict[str, Any]) -> str:
         ("DIM", "dim"),
         ("Режим", "mode"),
         ("Алгоритм", "algorithm"),
+        ("Локальный поиск", "local_search"),
         ("Цепочек", "chains"),
         ("Интервал обмена", "exchange_interval"),
         ("Вероятность попытки миграции", "migration_probability"),

@@ -50,13 +50,20 @@ function updateRunOptions() {
 }
 
 function renderRunInfo(run) {
+  const before = run.sa_e_before_local;
+  const gain = before != null && run.sa_e != null ? before - run.sa_e : null;
+  const localMetrics = run.local_evaluations != null ? `
+    <article class="metric"><div class="label">Энергия до уточнения</div><div class="value">${formatNumber(before)}</div></article>
+    <article class="metric"><div class="label">Выигрыш по энергии</div><div class="value">${formatNumber(gain)}</div></article>
+    <article class="metric"><div class="label">Вычислений при уточнении</div><div class="value">${run.local_evaluations}</div></article>` : '';
   byId('runMeta').innerHTML = `
     <article class="metric"><div class="label">SA_E</div><div class="value">${formatNumber(run.sa_e)}</div></article>
     <article class="metric"><div class="label">OPT_E</div><div class="value">${formatNumber(run.opt_e)}</div></article>
     <article class="metric"><div class="label">|SA_E − OPT_E|</div><div class="value">${formatNumber(run.dif)}</div></article>
     <article class="metric"><div class="label">L1 distance</div><div class="value">${formatNumber(run.point_dist_l1)}</div></article>
     <article class="metric"><div class="label">L2 distance</div><div class="value">${formatNumber(run.point_dist_l2)}</div></article>
-    <article class="metric"><div class="label">Max distance (L∞)</div><div class="value">${formatNumber(run.point_dist_linf)}</div></article>`;
+    <article class="metric"><div class="label">Max distance (L∞)</div><div class="value">${formatNumber(run.point_dist_linf)}</div></article>
+    ${localMetrics}`;
 
   const saPoint = run.sa_point ? run.sa_point.map(value => formatNumber(value, 8)).join(', ') : '—';
   const optPoint = run.opt_point ? run.opt_point.map(value => formatNumber(value, 8)).join(', ') : '—';

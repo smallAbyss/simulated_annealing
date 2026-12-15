@@ -11,6 +11,15 @@ cmake --build build
 Set `--dim` (or `-d`) explicitly for GKLS. The default `0` means the dimension
 is unspecified.
 
+After each annealing run, Hooke–Jeeves refines the best point within the
+same bounds. It uses the library defaults, including a step of 0.02,
+a tolerance of 0.0001, and a separate limit of 100000 objective evaluations.
+Use `--no-local-search` to disable refinement.
+
+The summary uses the final point and energy. Runtime includes both stages.
+The task page compares the energy before and after refinement and shows
+the number of local evaluations. Step traces cover annealing.
+
 ## Statistic
 
 - Count succesfull-solved tasks
@@ -53,7 +62,7 @@ detail page under `report/tasks/`.
 
 ```text
 experiment_name/
-├── ans.csv             # one row per run; run_id is the final column
+├── ans.csv             # one row per run, including any local-search statistics
 ├── experiment.json     # run mode and configured parameters
 ├── steps/              # written only in single-task mode
 │   ├── task_42_run_1.csv

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -53,6 +54,11 @@ struct LoggerConfig {
 };
 
 
+struct LocalSearchStats {
+    double energy_before;
+    size_t evaluations;
+};
+
 template <class Vec>
 class Logger : public SAObserver<Vec> {
     using clock = std::chrono::steady_clock;
@@ -71,9 +77,8 @@ public:
             throw std::runtime_error("Logger: cannot open " + summary_path.string());
 
         summary_ << std::setprecision(12);
-        // Keep legacy columns in their original order; run_id is appended so
-        // older scripts that access columns by name continue to work.
-        summary_ << "#;SA_E;OPT_E;dif;time_s;SA_Point;OPT_Point;run_id\n";
+        // Keep existing columns in their original order.
+        summary_ << "#;SA_E;OPT_E;dif;time_s;SA_Point;OPT_Point;run_id;SA_E_before_local;local_evaluations\n";
     }
 
     // Per-task API. run_id is 1-based within a task.
@@ -86,13 +91,18 @@ public:
     }
 
     // Returns |SA value - optimum value|.
-    double endTask(const Vec& sa_pt, double sa_val, const Vec& opt_pt, double opt_val) {
+    double endTask(const Vec& sa_pt, double sa_val, const Vec& opt_pt, double opt_val,
+                   const std::optional<LocalSearchStats>& local_search = std::nullopt) {
         const double dif  = std::fabs(sa_val - opt_val);
         const double secs = std::chrono::duration<double>(clock::now() - t0_).count();
 
         summary_ << task_ << ';' << sa_val << ';' << opt_val << ';' << dif << ';'
                  << secs << ';' << sa_pt.toRawString() << ';' << opt_pt.toRawString()
-                 << ';' << run_id_ << '\n';
+                 << ';' << run_id_ << ';';
+        if (local_search) summary_ << local_search->energy_before;
+        summary_ << ';';
+        if (local_search) summary_ << local_search->evaluations;
+        summary_ << '\n';
         summary_.flush();
 
         if (cfg_.echo_console) {

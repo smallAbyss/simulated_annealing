@@ -8,9 +8,11 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <optional>
 #include <type_traits>
 
 #include "cxxopts.hpp"
+#include "hooke_jeeves.h"
 
 #include "SA.h"
 #include "CooperativeSA.h"
@@ -49,7 +51,8 @@ struct CooperativeConfig {
     ExchangeConfig exchange;
 };
 
-void writeExperimentMetadata(const LoggerConfig& cfg, const CooperativeConfig& cooperative) {
+void writeExperimentMetadata(const LoggerConfig& cfg, const CooperativeConfig& cooperative,
+                             bool refine_locally) {
     const auto path = std::filesystem::path(cfg.dir) / "experiment.json";
     std::ofstream out(path);
     out.imbue(std::locale::classic());
@@ -92,6 +95,7 @@ void writeExperimentMetadata(const LoggerConfig& cfg, const CooperativeConfig& c
     }
 
     out << ",\n  \"dim\": " << DIM
+        << ",\n  \"local_search\": \"" << (refine_locally ? "Hooke-Jeeves" : "disabled") << '"'
         << ",\n  \"trace_enabled\": " << cfg.trace_steps
         << ",\n  \"trace_stride\": " << cfg.trace_stride << "\n}\n";
     out.close();
@@ -99,7 +103,8 @@ void writeExperimentMetadata(const LoggerConfig& cfg, const CooperativeConfig& c
         throw std::runtime_error("Cannot write " + path.string());
 }
 
-double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const CooperativeConfig& cooperative) {
+double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const CooperativeConfig& cooperative,
+                bool refine_locally) {
     cout << task_num << "\n";
 
     // setUp task
@@ -108,10 +113,14 @@ double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const Coopera
     task.GetBounds(low_bounds, upper_bounds);
     MathVec<double> lowBound(low_bounds), upperBound(upper_bounds);
 
-    std::function<double(const MathVec<double>&)> EnergyCalc =
-        [&task](const MathVec<double>& x) { return task.ComputeFunction({ x.GetRawVector() }); };
+    const auto objective = [&task](const std::vector<double>& x) {
+        return task.ComputeFunction(x);
+    };
+    const auto energy = [&objective](const MathVec<double>& x) {
+        return objective(x.GetRawVector());
+    };
 
-    log.beginTask(task_num, cooperative.enabled ? run_id : 1);
+    log.beginTask(task_num, run_id);
     auto run = [&](auto& sa) {
         sa.setObserver(&log);
         return sa.run(Kmax);
@@ -119,21 +128,40 @@ double task_run(int task_num, unsigned Kmax, Log& log, int run_id, const Coopera
 
     MathVec<double> sa_ans;
     if (cooperative.enabled) {
-        CooperativeSA sa(lowBound, upperBound, EnergyCalc, cooperative.chains,
+        CooperativeSA sa(lowBound, upperBound, energy, cooperative.chains,
                          cooperative.exchange_interval, cooperative.exchange);
         sa_ans = run(sa);
     } else {
-        SA_CLASS sa(Kmax, lowBound, upperBound, EnergyCalc);
+        SA_CLASS sa(Kmax, lowBound, upperBound, energy);
         sa_ans = run(sa);
     }
 
-    return log.endTask(sa_ans, EnergyCalc(sa_ans),
-                       task.GetOptimumPoint(), task.GetOptimumValue());
+    if (!refine_locally)
+        return log.endTask(sa_ans, energy(sa_ans), task.GetOptimumPoint(), task.GetOptimumValue());
+
+    std::optional<double> energy_before;
+    const auto local = hooke_jeeves::minimize(
+        [&](const hooke_jeeves::Point& x) {
+            const double value = objective(x);
+            // Hooke-Jeeves evaluates its starting point first.
+            if (!energy_before) energy_before = value;
+            return value;
+        }, sa_ans.GetRawVector(), {}, {low_bounds, upper_bounds});
+
+    const double original_energy = energy_before.value();
+    double final_energy = original_energy;
+    if (std::isfinite(local.value) && local.value < original_energy) {
+        sa_ans = MathVec<double>(local.point);
+        final_energy = local.value;
+    }
+    return log.endTask(sa_ans, final_energy, task.GetOptimumPoint(), task.GetOptimumValue(),
+                       LocalSearchStats{original_energy, local.evaluations});
 }
 
 int main(int argc, char** argv) {
     CooperativeConfig cooperative;
     std::string strategy_name;
+    bool refine_locally = true;
 
     // KMAX = 0; // значение по умолчанию
     // RUN_ALL_TASK = false;
@@ -148,6 +176,7 @@ int main(int argc, char** argv) {
             ("t,task", "Task number", cxxopts::value<int>(TASK_NUM))
             ("run-all", "Флаг RUN_ALL_TASK (включён, если указан)")
             ("a,alpha", "Значение ALPHA_TEMP", cxxopts::value<double>(ALPHA_TEMP))
+            ("no-local-search", "Отключить уточнение методом Хука — Дживса")
             ("best-wins", "Кооперативный отжиг Best-wins")
             ("exchange-strategy", "best-wins | worst-replacement | probabilistic | stagnation",
                 cxxopts::value<std::string>(strategy_name))
@@ -177,6 +206,7 @@ int main(int argc, char** argv) {
             RUN_ALL_TASK = true;
         }
 
+        refine_locally = result.count("no-local-search") == 0;
         const bool best_wins = result.count("best-wins") != 0;
         const bool explicit_strategy = result.count("exchange-strategy") != 0;
         cooperative.enabled = best_wins || explicit_strategy;
@@ -224,7 +254,7 @@ int main(int argc, char** argv) {
     cfg.echo_console = !RUN_ALL_TASK;
     Log log(cfg);
     try {
-        writeExperimentMetadata(cfg, cooperative);
+        writeExperimentMetadata(cfg, cooperative, refine_locally);
     } catch (const std::runtime_error& error) {
         std::cerr << error.what() << '\n';
         return 1;
@@ -234,13 +264,13 @@ int main(int argc, char** argv) {
         for (int i = 1; i < 101; ++i) {
             double dif = 12;    
             for (int j = 0; j < STARTS_NUM; ++j) {
-                double dif_tmp = task_run(i, KMAX, log, j + 1, cooperative);
+                double dif_tmp = task_run(i, KMAX, log, j + 1, cooperative, refine_locally);
                 dif = dif < dif_tmp ? dif : dif_tmp;
             }
             // cout << "\nBest dif: " << dif << endl;
         }
     else {
         for (int i = 0; i < STARTS_NUM; i++)
-            task_run(TASK_NUM, KMAX, log, i + 1, cooperative);
+            task_run(TASK_NUM, KMAX, log, i + 1, cooperative, refine_locally);
     }
 }
