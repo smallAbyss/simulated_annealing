@@ -19,7 +19,6 @@ reports/
 scripts/shell/
 .secret_docs/
 AGENTS.md
-latex-report/
 
 # User-specific files
 *.rsuser
