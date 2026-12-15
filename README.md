@@ -5,6 +5,7 @@
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build 
+./build/sa --dim 5 --run-all --kmax 100000 --no-local-search
 ./build/sa --dim 2
 ```
 
